@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using JacBlack.Infrastructure.Trackers.Kinozal;
 using Xunit;
 
@@ -28,6 +30,20 @@ public class KinozalAccountsTests
         // Срок вышел ровно сейчас — учётку пробуем снова.
         until[0] = Now;
         Assert.Equal(0, KinozalSyncService.NextAccount(until, 2, Now, 0));
+    }
+
+    [Fact]
+    public void Догон_берёт_самые_раздаваемые_и_не_больше_доли_круга()
+    {
+        var очередь = new[] { 5, 900, 40, 0, 300, 12, 77 }
+            .Select(s => new JacBlack.Models.Details.TorrentDetails { url = "u" + s, sid = s }).ToList();
+
+        // Три учётки: (300 − 180) / 40 = 3 за круг.
+        Assert.Equal(new[] { 900, 300, 77 }, KinozalSyncService.PickBacklog(очередь, 3).Select(t => t.sid));
+
+        // Одна учётка: запаса нет, но догон не встаёт совсем — по одной.
+        Assert.Equal(new[] { 900 }, KinozalSyncService.PickBacklog(очередь, 1).Select(t => t.sid));
+        Assert.Empty(KinozalSyncService.PickBacklog(new List<JacBlack.Models.Details.TorrentDetails>(), 3));
     }
 
     [Fact]

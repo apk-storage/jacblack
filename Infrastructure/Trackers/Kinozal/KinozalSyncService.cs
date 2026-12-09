@@ -379,7 +379,10 @@ namespace JacBlack.Infrastructure.Trackers.Kinozal
                     }
 
                     if (page == 0 && await EnsureLoggedIn())
+                    {
                         await TakeRss();
+                        await DrainBacklog();
+                    }
 
                     ParserLog.Write(TrackerName, $"Parse completed successfully (took {sw.Elapsed.TotalSeconds:F1}s)");
                 }
@@ -601,7 +604,21 @@ namespace JacBlack.Infrastructure.Trackers.Kinozal
             }
 
             var torrents = KinozalParser.ParseTorrentsFromPage(html, cat);
-            await FileDB.AddOrUpdate(torrents, FetchHash);
+
+            // Глубокий обход (arg задан) хеш у незнакомой раздачи не просит, а
+            // ставит её в очередь догона: иначе суточный лимит уходит в порядке
+            // страниц, а не на то, что люди ищут.
+            if (arg == null)
+                await FileDB.AddOrUpdate(torrents, FetchHash);
+            else
+                await FileDB.AddOrUpdate(torrents, (t, db) =>
+                {
+                    if (db.ContainsKey(t.url))
+                        return FetchHash(t, db);
+
+                    _backlog[t.url] = t;
+                    return Task.FromResult(false);
+                });
 
             return torrents.Count > 0;
         }
@@ -667,6 +684,57 @@ namespace JacBlack.Infrastructure.Trackers.Kinozal
             }
 
             return -1;
+        }
+
+        /// <summary>
+        /// Пропущенное глубоким обходом, url → раздача. Только в памяти: обход
+        /// проходит все страницы каждый день и соберёт очередь заново.
+        /// </summary>
+        static readonly System.Collections.Concurrent.ConcurrentDictionary<string, TorrentDetails> _backlog = new();
+
+        /// <summary>
+        /// Что взять из очереди догона за один круг: самые раздаваемые. Кругов
+        /// в сутки около 40, свежему и обновлениям оставляем 180 хешей —
+        /// остальное лимита учёток делим на круги.
+        /// </summary>
+        internal static List<TorrentDetails> PickBacklog(IEnumerable<TorrentDetails> backlog, int accounts)
+            => backlog.OrderByDescending(t => t.sid).Take(Math.Max(1, (accounts * 100 - 180) / 40)).ToList();
+
+        /// <summary>Догон пропущенного: после свежего, по убыванию сидов.</summary>
+        async Task DrainBacklog()
+        {
+            int accounts = Math.Min(MaxAccounts, 1 + (AppInit.conf.Kinozal.extraLogins?.Count ?? 0));
+            bool exhausted() => NextAccount(_quotaUntil, accounts, DateTime.UtcNow, 0) < 0;
+
+            var top = PickBacklog(_backlog.Values, accounts);
+            if (top.Count == 0 || exhausted())
+                return;
+
+            int got = 0;
+            await FileDB.AddOrUpdate(top, async (t, db) =>
+            {
+                if (db.ContainsKey(t.url))
+                {
+                    _backlog.TryRemove(t.url, out _);
+                    return false;
+                }
+
+                if (exhausted())
+                    return false;
+
+                bool ok = await FetchHash(t, db);
+                if (ok)
+                    got++;
+
+                // Лимит кончился — раздача ждёт в очереди; отказ по другой
+                // причине (снесена) — убираем, живую обход вернёт завтра.
+                if (ok || !exhausted())
+                    _backlog.TryRemove(t.url, out _);
+
+                return ok;
+            });
+
+            ParserLog.Write(TrackerName, $"догон: взято {top.Count}, хеш получен у {got}, в очереди осталось {_backlog.Count}");
         }
 
         /// <summary>Ответ kinozal, когда суточные 100 раздач учётки кончились.</summary>
