@@ -67,5 +67,11 @@ namespace JacBlack.Models.AppConf
         }
 
         public LoginSettings login { get; set; } = new LoginSettings();
+
+        /// <summary>
+        /// Запасные учётки. Пока читает только kinozal: у него 100 хешей в
+        /// сутки на учётку, а выкладывает он 150–170 раздач (09.12.2026).
+        /// </summary>
+        public System.Collections.Generic.List<LoginSettings> extraLogins { get; set; }
     }
 }

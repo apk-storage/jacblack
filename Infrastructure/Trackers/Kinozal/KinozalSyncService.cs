@@ -281,12 +281,23 @@ namespace JacBlack.Infrastructure.Trackers.Kinozal
         /// </summary>
         async Task<bool> TakeLoginViaBrowser()
         {
+            string cookies = await LoginViaBrowser(AppInit.conf.Kinozal.login);
+            if (cookies == null)
+                return false;
+
+            _cookie = cookies;
+            return true;
+        }
+
+        /// <summary>Cookie входа учётки или null; основную учётку не трогает.</summary>
+        async Task<string> LoginViaBrowser(Models.AppConf.LoginSettings login)
+        {
             try
             {
                 string host = AppInit.conf.Kinozal.host;
                 string form =
-                    $"username={Uri.EscapeDataString(AppInit.conf.Kinozal.login.u ?? "")}" +
-                    $"&password={Uri.EscapeDataString(AppInit.conf.Kinozal.login.p ?? "")}" +
+                    $"username={Uri.EscapeDataString(login?.u ?? "")}" +
+                    $"&password={Uri.EscapeDataString(login?.p ?? "")}" +
                     "&returnto=";
 
                 var (html, cookies) = await Infrastructure.Networking.CloudflareClearance
@@ -298,14 +309,14 @@ namespace JacBlack.Infrastructure.Trackers.Kinozal
                     // браузер запрос получал, а в журнале трекера не было ни строки.
                     _lastLoginError = "браузер форму входа не отправил";
                     ParserLog.Write(TrackerName, $"TakeLogin failed: {_lastLoginError}");
-                    return false;
+                    return null;
                 }
 
                 if (string.IsNullOrWhiteSpace(cookies))
                 {
                     _lastLoginError = "браузер отработал, но cookie не вернул";
                     ParserLog.Write(TrackerName, $"TakeLogin failed: {_lastLoginError}");
-                    return false;
+                    return null;
                 }
 
                 bool есть(string имя) =>
@@ -315,19 +326,18 @@ namespace JacBlack.Infrastructure.Trackers.Kinozal
                 {
                     _lastLoginError = "браузер вошёл, но uid/pass в cookie нет";
                     ParserLog.Write(TrackerName, $"TakeLogin failed: {_lastLoginError}");
-                    return false;
+                    return null;
                 }
 
-                _cookie = cookies;
                 _lastLoginError = null;
                 ParserLog.Write(TrackerName, "TakeLogin OK (через браузер)");
-                return true;
+                return cookies;
             }
             catch (Exception ex)
             {
                 _lastLoginError = ex.Message;
                 ParserLog.Write(TrackerName, $"TakeLogin via browser error: {ex.Message}");
-                return false;
+                return null;
             }
         }
 
@@ -603,9 +613,25 @@ namespace JacBlack.Infrastructure.Trackers.Kinozal
                 return true;
 
             string id = Regex.Match(t.url, "\\?id=([0-9]+)").Groups[1].Value;
-            string srv_details = await HttpClient.Post($"{AppInit.conf.Kinozal.host}/get_srv_details.php?id={id}&action=2", $"id={id}&action=2", CookieHeader(), useproxy: AppInit.conf.Kinozal.useproxy);
-            if (srv_details != null)
+            var extras = AppInit.conf.Kinozal.extraLogins;
+            int accounts = Math.Min(MaxAccounts, 1 + (extras?.Count ?? 0));
+            DateTime now = DateTime.UtcNow;
+
+            // Учётка 0 — основная, дальше запасные: на следующую переходим,
+            // только когда у текущей кончились суточные 100 хешей.
+            for (int acc = NextAccount(_quotaUntil, accounts, now, 0); acc >= 0; acc = NextAccount(_quotaUntil, accounts, now, acc + 1))
             {
+                string cookie = acc == 0 ? CookieHeader() : (_extraCookies[acc] ??= await LoginViaBrowser(extras[acc - 1]));
+                if (cookie == null)
+                {
+                    _quotaUntil[acc] = now + QuotaRetry; // вход не прошёл — не ломиться на каждой раздаче
+                    continue;
+                }
+
+                string srv_details = await HttpClient.Post($"{AppInit.conf.Kinozal.host}/get_srv_details.php?id={id}&action=2", $"id={id}&action=2", cookie, useproxy: AppInit.conf.Kinozal.useproxy);
+                if (srv_details == null)
+                    return false;
+
                 string torrentHash = new Regex("<ul><li>Инфо хеш:\\s*([A-Fa-f0-9]{40})</li>").Match(srv_details).Groups[1].Value;
                 if (string.IsNullOrWhiteSpace(torrentHash))
                     torrentHash = new Regex("([A-Fa-f0-9]{40})").Match(srv_details).Groups[1].Value;
@@ -616,15 +642,43 @@ namespace JacBlack.Infrastructure.Trackers.Kinozal
                     return true;
                 }
 
-                if (srv_details.Contains(QuotaText))
-                    Interlocked.Increment(ref _quotaHits);
+                if (!srv_details.Contains(QuotaText))
+                {
+                    if (acc > 0)
+                        _extraCookies[acc] = null; // ни хеша, ни лимита — похоже, вход слетел; войдём заново
+                    return false;
+                }
+
+                _quotaUntil[acc] = now + QuotaRetry;
+                ParserLog.Write(TrackerName, $"учётка {acc + 1} из {accounts}: суточный лимит хешей исчерпан");
             }
 
+            Interlocked.Increment(ref _quotaHits);
             return false;
+        }
+
+        /// <summary>Первая учётка с номера from, у которой лимит не исчерпан; -1 — таких нет.</summary>
+        internal static int NextAccount(DateTime[] quotaUntil, int accounts, DateTime now, int from)
+        {
+            for (int i = from; i < accounts; i++)
+            {
+                if (quotaUntil[i] <= now)
+                    return i;
+            }
+
+            return -1;
         }
 
         /// <summary>Ответ kinozal, когда суточные 100 раздач учётки кончились.</summary>
         const string QuotaText = "раздач в сутки";
+
+        const int MaxAccounts = 8;
+
+        /// <summary>Когда лимит обнуляется, трекер не говорит — пробуем учётку раз в полчаса.</summary>
+        static readonly TimeSpan QuotaRetry = TimeSpan.FromMinutes(30);
+
+        static readonly DateTime[] _quotaUntil = new DateTime[MaxAccounts];
+        static readonly string[] _extraCookies = new string[MaxAccounts];
 
         static int _quotaHits;
 
