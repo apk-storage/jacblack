@@ -47,6 +47,17 @@ public class KinozalAccountsTests
     }
 
     [Fact]
+    public void Страница_входа_отличается_от_листинга_и_заглушки()
+    {
+        // Заголовок и текст сняты через браузер обхода 10.12.2026.
+        Assert.True(KinozalSyncService.IsLoginPage(
+            "<html><head><title>Вход :: Кинозал.GURU</title></head><body>Чтобы просматривать страницы Кинозал.GURU, нужно зайти на сайт</body></html>"));
+        Assert.False(KinozalSyncService.IsLoginPage(FixtureLoader.Read("Kinozal/browse_c8.html")));
+        Assert.False(KinozalSyncService.IsLoginPage("<html><body>Сервер находится под высокой нагрузкой</body></html>"));
+        Assert.False(KinozalSyncService.IsLoginPage(null));
+    }
+
+    [Fact]
     public void Все_исчерпаны_или_учётка_одна()
     {
         var until = new DateTime[8];

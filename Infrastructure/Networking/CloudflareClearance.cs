@@ -734,7 +734,15 @@ namespace JacBlack.Infrastructure.Networking
 
                 var root = await CallAsync(conf, lane, payload, conf.MaxTimeoutMs + 30000);
                 if (root == null || !string.Equals(root.Value<string>("status"), "ok", StringComparison.OrdinalIgnoreCase))
+                {
+                    // Сессии больше нет (закрыта снаружи или браузер упал) —
+                    // следующий вызов создаст новую. 10.12.2026 без этого вход
+                    // kinozal писал «браузер форму входа не отправил» без конца.
+                    if ((root?.Value<string>("message") ?? "").IndexOf("session", StringComparison.OrdinalIgnoreCase) >= 0)
+                        lane.SessionAlive = false;
+
                     return (null, null);
+                }
 
                 lane.LastUse = DateTime.UtcNow;
 
@@ -1030,6 +1038,28 @@ namespace JacBlack.Infrastructure.Networking
                 else
                     JacBlackLog.Error(JacBlackLogCategories.Host, $"FlareSolverr: осиротевшую сессию {name} закрыть не удалось: {answer?.Value<string>("message")}");
             }
+        }
+
+        /// <summary>
+        /// Закрывает сессию браузера для этого адреса и забывает её cookie:
+        /// следующий запрос начнёт с чистого браузера. Для случая, когда вход
+        /// «проходит», а сайт всё равно показывает страницу входа.
+        /// </summary>
+        public static async Task ResetSessionAsync(string url)
+        {
+            var conf = Conf;
+            if (conf.Url == null || string.IsNullOrWhiteSpace(url))
+                return;
+
+            string через = ProxyFor(url);
+            var lane = LaneOf(conf.Url, через);
+
+            await lane.Gate.WaitAsync();
+            try { await DestroySessionAsync(conf, lane, через); }
+            finally { lane.Gate.Release(); }
+
+            try { CfFetch.Forget(new Uri(url).Host); }
+            catch (UriFormatException) { }
         }
 
         /// <summary>Закрывает сессию, не поднимая шума: она могла уже умереть сама.</summary>

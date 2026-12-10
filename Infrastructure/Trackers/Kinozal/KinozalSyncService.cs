@@ -80,6 +80,14 @@ namespace JacBlack.Infrastructure.Trackers.Kinozal
         internal static bool IsOverloadPage(string html) =>
             !string.IsNullOrEmpty(html) && html.Contains("под высокой нагрузкой");
 
+        /// <summary>Страница «войдите на сайт» вместо листинга.</summary>
+        internal static bool IsLoginPage(string html) =>
+            !string.IsNullOrEmpty(html) && !html.Contains(">Выход</a>")
+            && (html.Contains("takelogin.php") || html.Contains("<title>Вход"));
+
+        const int LoginBouncesToReset = 3;
+        static int _loginBounces;
+
         /// <summary>
         /// Сколько обход готов ждать, пока трекер просит тишины. Потолок паузы
         /// у HostThrottle — десять минут, ждём его целиком: пропущенная страница
@@ -600,8 +608,23 @@ namespace JacBlack.Infrastructure.Trackers.Kinozal
 
                 html = await GetBrowseHtml(browseUrl);
                 if (!IsValidBrowsePage(html))
+                {
+                    // Вход «прошёл», а трекер снова показывает страницу входа:
+                    // залипла сессия браузера. 10.12.2026 так стояли 3,5 часа
+                    // при 290 «успешных» входах в час — лечится чистым браузером.
+                    if (IsLoginPage(html) && Interlocked.Increment(ref _loginBounces) >= LoginBouncesToReset)
+                    {
+                        Interlocked.Exchange(ref _loginBounces, 0);
+                        _cookie = null;
+                        ParserLog.Write(TrackerName, "вход проходит, а страницы просят войти — сбрасываю сессию браузера");
+                        await CloudflareClearance.ResetSessionAsync(browseUrl);
+                    }
+
                     return false;
+                }
             }
+
+            Interlocked.Exchange(ref _loginBounces, 0);
 
             var torrents = KinozalParser.ParseTorrentsFromPage(html, cat);
 
