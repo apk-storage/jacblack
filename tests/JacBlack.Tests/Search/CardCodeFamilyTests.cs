@@ -112,4 +112,43 @@ public class CardCodeFamilyTests
         Assert.All(got, r => Assert.Equal("tt33764258", r.info.imdb));
         Assert.Equal(3, got.Count);
     }
+    [Fact]
+    public void Двойник_кода_фильма_с_тем_же_кодом_Кинопоиска_остаётся()
+    {
+        // «Хоббит: Нежданное путешествие»: один фильм под двумя кодами IMDb,
+        // обе половины несут один код Кинопоиска. Замер 19.12.2026: в карточку
+        // доходило 34 раздачи из 136.
+        var card = new IndexerSearchRequest
+        {
+            Title = "Хоббит: Нежданное путешествие",
+            TitleOriginal = "The Hobbit: An Unexpected Journey",
+            Year = 2012,
+            IsSerial = 1,
+        };
+        string[] movie = { "movie" };
+
+        Result H(string imdb, string kp)
+        {
+            var r = R("Хоббит: Нежданное путешествие", "The Hobbit: An Unexpected Journey", 2012, movie, imdb);
+            r.info.kinopoisk = kp;
+            return r;
+        }
+
+        var выдача = new List<Result>
+        {
+            H("tt2617422", "278522"),
+            H("tt2617422", "278522"),
+            H("tt2617422", "278522"),
+            H("tt0903624", "278522"),   // двойник: другой IMDb, тот же Кинопоиск
+            H("tt0903624", "278522"),
+            H("tt9999999", null),        // чужой код без подтверждения - режется
+            H("tt9999999", null),
+        };
+
+        var got = IndexerSearchHelper.FilterByCardTitle(выдача, card, originalGiven: true, titleGiven: true);
+
+        Assert.Equal(5, got.Count);
+        Assert.Contains(got, r => r.info.imdb == "tt0903624");
+        Assert.DoesNotContain(got, r => r.info.imdb == "tt9999999");
+    }
 }

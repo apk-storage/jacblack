@@ -425,6 +425,23 @@ namespace JacBlack.Infrastructure.Indexers
                 CollectCorroboratedCodes(results, en, ru, req, r => r.info?.kinopoisk, serialKpFamily);
             }
 
+            // У фильма код тоже бывает не один: справочник, собранный со страниц
+            // трекеров, держит двойников. «Хоббит: Нежданное путешествие» 2012
+            // записан под tt0903624 и под tt2617422; карточка выбирала второй,
+            // и 77 раздач с первым (почти весь rutor) до Лампы не доходили:
+            // 34 раздачи из 136 (замер 19.12.2026). От тёзки («Одиссея» 2026,
+            // два разных фильма) двойника отличает ВТОРОЙ справочник: обе
+            // половины «Хоббита» несут один код Кинопоиска 278522. Двойник -
+            // код, который хотя бы на двух раздачах года карточки стоит рядом
+            // с кодом карточки из другого справочника.
+            var twinImdb = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var twinKp = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (req.IsSerial != 2)
+            {
+                CollectCardTwins(results, req, r => r.info?.imdb, r => r.info?.kinopoisk, cardKinopoisk, twinImdb);
+                CollectCardTwins(results, req, r => r.info?.kinopoisk, r => r.info?.imdb, cardImdb, twinKp);
+            }
+
             var kept = new List<Result>(results.Count);
 
             foreach (var r in results)
@@ -435,7 +452,8 @@ namespace JacBlack.Infrastructure.Indexers
                 string imdb = r.info?.imdb;
                 if (!string.IsNullOrEmpty(cardImdb) && !string.IsNullOrEmpty(imdb)
                     && !string.Equals(imdb, cardImdb, StringComparison.OrdinalIgnoreCase)
-                    && !(req.IsSerial == 2 && serialImdbFamily.Contains(imdb)))
+                    && !(req.IsSerial == 2 && serialImdbFamily.Contains(imdb))
+                    && !twinImdb.Contains(imdb))
                     continue;
 
                 // То же правило по коду Кинопоиска. Записи без кода не трогаем:
@@ -444,7 +462,8 @@ namespace JacBlack.Infrastructure.Indexers
                 string kinopoisk = r.info?.kinopoisk;
                 if (!string.IsNullOrEmpty(cardKinopoisk) && !string.IsNullOrEmpty(kinopoisk)
                     && !string.Equals(kinopoisk, cardKinopoisk, StringComparison.OrdinalIgnoreCase)
-                    && !(req.IsSerial == 2 && serialKpFamily.Contains(kinopoisk)))
+                    && !(req.IsSerial == 2 && serialKpFamily.Contains(kinopoisk))
+                    && !twinKp.Contains(kinopoisk))
                     continue;
 
                 if (!TypeFits(r, req.IsSerial))
@@ -877,6 +896,42 @@ namespace JacBlack.Infrastructure.Indexers
         /// раздач); одиночный мистег чужого фильма — нет. Порог в две раздачи
         /// и есть заслон от тёзки: случайному коду в семью не пробиться.
         /// </summary>
+        /// <summary>
+        /// Коды-двойники карточки фильма: один фильм под двумя кодами одного
+        /// справочника. Подтверждение - код карточки из ДРУГОГО справочника на
+        /// той же раздаче; названия и год тёзок не различают.
+        /// </summary>
+        static void CollectCardTwins(
+            List<Result> results, IndexerSearchRequest req,
+            Func<Result, string> pick, Func<Result, string> other, string otherCard,
+            HashSet<string> twins)
+        {
+            if (string.IsNullOrEmpty(otherCard) || req.Year <= 0)
+                return;
+
+            var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var r in results)
+            {
+                string code = pick(r);
+                if (string.IsNullOrEmpty(code) || r.info == null || r.info.relased != req.Year)
+                    continue;
+
+                if (!string.Equals(other(r), otherCard, StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                if (!TypeFits(r, req.IsSerial))
+                    continue;
+
+                counts.TryGetValue(code, out int n);
+                counts[code] = n + 1;
+            }
+
+            foreach (var pair in counts)
+                if (pair.Value >= 2)
+                    twins.Add(pair.Key);
+        }
+
         static void CollectCorroboratedCodes(
             List<Result> results, string en, string ru, IndexerSearchRequest req,
             Func<Result, string> pick, HashSet<string> family)
