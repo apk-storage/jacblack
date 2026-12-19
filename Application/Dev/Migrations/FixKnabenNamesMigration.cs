@@ -31,7 +31,13 @@ namespace JacBlack.Application.Dev.Migrations
                     foreach (var kv in fdb.Database.ToList())
                     {
                         var t = kv.Value;
-                        if (t == null || !string.Equals(t.trackerName, trackerName, StringComparison.OrdinalIgnoreCase))
+                        if (t == null)
+                            continue;
+
+                        // piratebay разбирает имя тем же ParseNameAndYear; заголовок
+                        // у него не переписываем - правила заголовка только knaben.
+                        bool knaben = string.Equals(t.trackerName, trackerName, StringComparison.OrdinalIgnoreCase);
+                        if (!knaben && !string.Equals(t.trackerName, "piratebay", StringComparison.OrdinalIgnoreCase))
                             continue;
 
                         processed++;
@@ -45,7 +51,7 @@ namespace JacBlack.Application.Dev.Migrations
                         var suffixMatch = Regex.Match(source, @"\s+\|\s+[^|]+$");
                         if (suffixMatch.Success) trackerSuffix = suffixMatch.Value;
 
-                        string newTitle = KnabenParser.BuildTitleForFileDB(source.TrimEnd()) + trackerSuffix;
+                        string newTitle = knaben ? KnabenParser.BuildTitleForFileDB(source.TrimEnd()) + trackerSuffix : t.title;
 
                         bool nameChanged = newName != t.name || newName != t.originalname;
                         bool relasedChanged = newRelased != t.relased;

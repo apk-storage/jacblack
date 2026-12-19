@@ -45,6 +45,14 @@ public class KnabenParserFixtureTests
     [InlineData("Call the Midwife S15E08 1080p", "Call the Midwife")]
     [InlineData("War.Machine.2026.1080p.WEB", "War Machine")]
     [InlineData("Some.Movie.2019.2160p.HDR", "Some Movie")]
+    [InlineData("The.Hobbit.An.Unexpected.Journey.2012.EXTENDED.1080p.BluRay.x264", "The Hobbit An Unexpected Journey")]
+    [InlineData("The Hobbit An Unexpected Journey 2012 Extended 1080p ATVP WEB-DL DDPA 5 1 H", "The Hobbit An Unexpected Journey")]
+    [InlineData("The Hobbit An Unexpected Journey Extended Cut 2012 720p WEB-DL R", "The Hobbit An Unexpected Journey")]
+    [InlineData("The Hobbit An Unexpected Journey Ext (2012) 1080p 5.1 BrRip x264", "The Hobbit An Unexpected Journey")]
+    [InlineData("The.Hobbit.An.Unexpected.Journey.2012.SWESUB.DVDRip.XviD.MP3-lit", "The Hobbit An Unexpected Journey")]
+    [InlineData("Blade.Runner.2049.2017.1080p.BluRay.x264", "Blade Runner 2049")]
+    [InlineData("1917.2019.1080p.BluRay", "1917")]
+    [InlineData("2012.2009.720p.BluRay", "2012")]
     public void Из_файлового_названия_достаётся_имя(string raw, string expected)
     {
         var (name, _) = KnabenParser.ParseNameAndYear(raw);
@@ -55,12 +63,24 @@ public class KnabenParserFixtureTests
     [Theory]
     [InlineData("War.Machine.2026.1080p.WEB", 2026)]
     [InlineData("Some.Movie.2019.2160p.HDR", 2019)]
+    [InlineData("Blade.Runner.2049.2017.1080p.BluRay.x264", 2017)]
+    [InlineData("1917.2019.1080p.BluRay", 2019)]
+    [InlineData("1917.1080p.BluRay", 1917)]
     [InlineData("Call the Midwife S15E08 1080p", 0)]
     public void Из_файлового_названия_достаётся_год(string raw, int expected)
     {
         var (_, relased) = KnabenParser.ParseNameAndYear(raw);
 
         Assert.Equal(expected, relased);
+    }
+
+    [Fact]
+    public void Допы_к_фильму_не_получают_название_фильма()
+    {
+        var (name, relased) = KnabenParser.ParseNameAndYear("The.Hobbit.An.Unexpected.Journey.2012.BONUS.The.Appendices.Pt-8");
+
+        Assert.Equal(2012, relased);
+        Assert.NotEqual("The Hobbit An Unexpected Journey", name);
     }
 
     [Fact]

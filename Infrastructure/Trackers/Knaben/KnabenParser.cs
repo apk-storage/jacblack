@@ -60,14 +60,41 @@ namespace JacBlack.Infrastructure.Trackers.Knaben
             }
             else
             {
-                var yearMatch = Regex.Match(name, @"\b(19|20)\d{2}\b");
-                if (yearMatch.Success && int.TryParse(yearMatch.Value, out int y2))
+                // Год выпуска в файловом имени - граница: слева название, справа
+                // сведения о раздаче. Раньше год просто вычёркивался, и хвост
+                // прилипал к названию («The Hobbit An Unexpected Journey EXTENDED»):
+                // у «Хоббита» 2012 так терялась 41 раздача piratebay из 68, карточка
+                // их не находила (замер 19.12.2026). Берём ПОСЛЕДНИЙ год не в начале
+                // строки: в «Blade Runner 2049 2017» год выпуска второй.
+                var years = Regex.Matches(name, @"\b(19|20)\d{2}\b");
+                Match last = null;
+                foreach (Match ym in years)
+                    if (ym.Index > 0)
+                        last = ym;
+
+                if (last != null)
                 {
-                    relased = y2;
+                    relased = int.Parse(last.Value);
+
+                    // Допы к фильму - не сам фильм: им название не обрезаем,
+                    // иначе «BONUS The Appendices» встанет в карточку как фильм.
+                    string tail = name.Substring(last.Index + 4);
+                    if (Regex.IsMatch(tail, @"^[.\s]*(BONUS|EXTRAS|Appendices|Special[.\s]Features)\b", RegexOptions.IgnoreCase))
+                        name = Regex.Replace(name, @"\b(19|20)\d{2}\b", "").Trim();
+                    else
+                        name = name.Substring(0, last.Index);
+                }
+                else if (years.Count > 0)
+                {
+                    relased = int.Parse(years[0].Value);
                     name = Regex.Replace(name, @"\b(19|20)\d{2}\b", "").Trim();
                 }
             }
             name = CleanTitleForSearch(name);
+
+            // Пометка версии перед годом («… Extended Cut 2012», «… Ext (2012)»)
+            // - тоже не название.
+            name = Regex.Replace(name, @"[\s.\-]+(EXTENDED|EXT|THEATRICAL|UNRATED|REMASTERED)([\s.]+(CUT|EDITION))?$", "", RegexOptions.IgnoreCase).Trim();
             return (string.IsNullOrWhiteSpace(name) ? title.Trim() : name, relased);
         }
 
