@@ -91,4 +91,25 @@ public class SerialCardFilmNamesakeTests
 
         Assert.Single(got);
     }
+
+    /// <summary>
+    /// Карточка датирована премьерой, трекеры — годом производства: «Душегубы»
+    /// в карточке 2021, раздачи первого сезона 2019. Два года назад — берём,
+    /// три — уже чужой сериал.
+    /// </summary>
+    [Fact]
+    public void Сезон_на_два_года_раньше_карточки_остаётся_на_три_нет()
+    {
+        var выдача = new List<Result>
+        {
+            Раздача("Каратель / The Punisher [S01] (2015) WEBRip", 2015, new[] { "serial" }),
+            Раздача("Каратель / The Punisher [S01] (2014) WEBRip", 2014, new[] { "serial" }),
+        };
+
+        var got = IndexerSearchHelper.FilterByCardTitle(
+            выдача, Карточка, originalGiven: true, titleGiven: true);
+
+        Assert.Single(got);
+        Assert.Equal(2015, got[0].info.relased);
+    }
 }

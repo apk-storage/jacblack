@@ -189,7 +189,7 @@ namespace JacBlack.Application.Search
                                 {
                                     if (year > 0)
                                     {
-                                        if (t.relased >= (year - 1))
+                                        if (t.relased >= (year - 2))
                                             JackettResultBuilder.AddTorrent(torrents, t);
                                     }
                                     else
@@ -206,7 +206,7 @@ namespace JacBlack.Application.Search
                                 {
                                     if (year > 0)
                                     {
-                                        if (t.relased >= (year - 1))
+                                        if (t.relased >= (year - 2))
                                             JackettResultBuilder.AddTorrent(torrents, t);
                                     }
                                     else
@@ -223,7 +223,7 @@ namespace JacBlack.Application.Search
                                 {
                                     if (year > 0)
                                     {
-                                        if (t.relased >= (year - 1))
+                                        if (t.relased >= (year - 2))
                                             JackettResultBuilder.AddTorrent(torrents, t);
                                     }
                                     else
@@ -240,7 +240,7 @@ namespace JacBlack.Application.Search
                                 {
                                     if (year > 0)
                                     {
-                                        if (t.relased >= (year - 1))
+                                        if (t.relased >= (year - 2))
                                             JackettResultBuilder.AddTorrent(torrents, t);
                                     }
                                     else
@@ -263,7 +263,7 @@ namespace JacBlack.Application.Search
                                     }
                                     else
                                     {
-                                        if (t.relased >= (year - 1))
+                                        if (t.relased >= (year - 2))
                                             JackettResultBuilder.AddTorrent(torrents, t);
                                     }
                                 }
@@ -349,7 +349,7 @@ namespace JacBlack.Application.Search
                                         || t.types.Contains("serial") || t.types.Contains("multserial")
                                         || t.types.Contains("docuserial") || t.types.Contains("tvshow");
 
-                                    if (сериал ? t.relased < year - 1 : t.relased != year)
+                                    if (сериал ? t.relased < year - 2 : t.relased != year)
                                         continue;
                                 }
 
