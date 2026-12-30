@@ -373,5 +373,77 @@ namespace JacBlack.Infrastructure.Trackers.Rutracker
 
             return (name, null, relased, false);
         }
+
+        static readonly Regex UpdatedPrefix = new Regex(@"^\[Обновлено\]\s*", RegexOptions.Compiled);
+        static readonly Regex TrailingSize = new Regex(@"\s*\[(\d[\d.,]*\s*[KMGT]?B)\]\s*$", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+        /// <summary>
+        /// Строит TorrentDetails из записи Atom-фида — тем же разбором заголовка, что и
+        /// листинг (ADR 0008): название и магнет уже есть в записи, браузер не нужен.
+        /// null — если форума нет в карте, нет магнета, заголовок отвергнут парсером
+        /// (skipRow) или имя пустое.
+        ///
+        /// Заголовок фида приводим к виду ХРАНИМОГО, иначе ключ шарда (строится из
+        /// имени) разъедется с уже лежащими строками: срезаем префикс [Обновлено] и
+        /// хвост размера «[34.6 GB]» (он идёт в sizeName, как отдельная колонка в
+        /// листинге), затем ReplaceBadNames (в листинге она применяется ко всей
+        /// странице до разбора). Отбор по типу/не-видео — не здесь, а в FileDB.AddOrUpdate,
+        /// как и для листинга.
+        /// </summary>
+        public static TorrentDetails BuildFromFeedEntry(RutrackerApiClient.FeedEntry e)
+        {
+            if (e == null || string.IsNullOrWhiteSpace(e.Magnet) || string.IsNullOrWhiteSpace(e.ForumId))
+                return null;
+
+            if (!RutrackerCategories.Map.TryGetValue(e.ForumId, out var meta))
+                return null;
+
+            string raw = UpdatedPrefix.Replace(e.Title ?? "", "");
+
+            string sizeName = null;
+            var sm = TrailingSize.Match(raw);
+            if (sm.Success)
+            {
+                sizeName = sm.Groups[1].Value.Trim();
+                raw = raw.Substring(0, sm.Index);
+            }
+
+            string title = tParse.ReplaceBadNames(raw).Trim();
+
+            var (name, originalname, relased, skipRow) = ParseTitleNames(meta.TitleKind, title);
+            if (skipRow)
+                return null;
+
+            if (string.IsNullOrWhiteSpace(name))
+                name = Regex.Split(title, "(\\[|\\/|\\(|\\|)", RegexOptions.IgnoreCase)[0].Trim();
+
+            if (relased <= 0)
+                relased = YearFromBrackets(title);
+
+            if (string.IsNullOrWhiteSpace(name))
+                return null;
+
+            var t = new TorrentDetails
+            {
+                trackerName = TrackerName,
+                types = meta.Types,
+                url = $"{AppInit.conf.Rutracker.host}/forum/viewtopic.php?t={e.TopicId}",
+                title = title,
+                sizeName = sizeName,
+                name = name,
+                originalname = originalname,
+                relased = relased,
+                magnet = e.Magnet
+            };
+
+            // Фид даёт время правки темы — оно же дата раздачи и отметка свежести.
+            if (e.Updated != default)
+            {
+                t.createTime = e.Updated;
+                t.updateTime = e.Updated;
+            }
+
+            return t;
+        }
     }
 }

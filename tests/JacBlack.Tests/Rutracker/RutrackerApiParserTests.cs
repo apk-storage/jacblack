@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using JacBlack.Infrastructure.Trackers.Rutracker;
 using Xunit;
@@ -64,5 +65,71 @@ public class RutrackerApiParserTests
         var talk = entries.Single(x => x.TopicId == 12345);
         Assert.Null(talk.Magnet);
         Assert.Null(talk.InfoHash);
+    }
+
+    [Fact]
+    public void BuildFromFeedEntry_Movie_ParsesTitleAndFillsFields()
+    {
+        var upd = new DateTime(2026, 12, 20, 8, 0, 0, DateTimeKind.Utc);
+        var e = new RutrackerApiClient.FeedEntry
+        {
+            TopicId = 6938720,
+            ForumId = "2090", // кино в карте
+            Title = "Дюна: Часть вторая / Dune: Part Two (Дени Вильнёв / Denis Villeneuve) [2024, США, фантастика, BDRemux 2160p] [34.64 GB]",
+            Magnet = "magnet:?xt=urn:btih:AABBCCDD00112233445566778899AABBCCDDEEFF",
+            Updated = upd
+        };
+
+        var t = RutrackerParser.BuildFromFeedEntry(e);
+
+        Assert.NotNull(t);
+        Assert.Equal("Дюна: Часть вторая", t.name);
+        Assert.Equal("Dune: Part Two", t.originalname);
+        Assert.Equal(2024, t.relased);
+        Assert.Equal("34.64 GB", t.sizeName);       // хвост размера ушёл в отдельную колонку
+        Assert.DoesNotContain("34.64 GB", t.title);  // и срезан из хранимого названия
+        Assert.Contains("movie", t.types);
+        Assert.Equal(e.Magnet, t.magnet);            // готовый магнет из фида, не строим заново
+        Assert.Contains("viewtopic.php?t=6938720", t.url);
+        Assert.Equal(upd, t.createTime);
+    }
+
+    [Fact]
+    public void BuildFromFeedEntry_StripsUpdatedPrefixAndSize()
+    {
+        var e = new RutrackerApiClient.FeedEntry
+        {
+            TopicId = 7777,
+            ForumId = "2090",
+            Title = "[Обновлено] Довод / Tenet (Кристофер Нолан) [2020, США, фантастика, BDRip] [12.0 GB]",
+            Magnet = "magnet:?xt=urn:btih:1111222233334444555566667777888899990000"
+        };
+
+        var t = RutrackerParser.BuildFromFeedEntry(e);
+
+        Assert.NotNull(t);
+        Assert.Equal("Довод", t.name);
+        Assert.Equal("Tenet", t.originalname);
+        Assert.Equal("12.0 GB", t.sizeName);
+        Assert.DoesNotContain("[Обновлено]", t.title); // префикс срезан, иначе ключ шарда разъедется
+        Assert.DoesNotContain("12.0 GB", t.title);
+    }
+
+    [Fact]
+    public void BuildFromFeedEntry_RejectsUnknownForumAndNoMagnet()
+    {
+        // форума нет в карте
+        Assert.Null(RutrackerParser.BuildFromFeedEntry(new RutrackerApiClient.FeedEntry
+        {
+            TopicId = 1, ForumId = "999999",
+            Title = "Что-то [2024] [1 GB]", Magnet = "magnet:?xt=urn:btih:" + new string('a', 40)
+        }));
+
+        // нет магнета (тема-обсуждение) — нечего отдавать рою
+        Assert.Null(RutrackerParser.BuildFromFeedEntry(new RutrackerApiClient.FeedEntry
+        {
+            TopicId = 2, ForumId = "2090",
+            Title = "Фильм / Film (Реж) [2024, США, драма, BDRip] [1 GB]", Magnet = null
+        }));
     }
 }
