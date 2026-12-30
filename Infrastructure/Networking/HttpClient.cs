@@ -269,6 +269,13 @@ namespace JacBlack.Infrastructure.Networking
                                 break;
                             }
 
+                            // Условный GET (If-None-Match / If-Modified-Since): не изменилось —
+                            // отдаём пустое тело со статусом 304, вызывающий переиспользует своё.
+                            // Достижимо только когда вызывающий шлёт условный заголовок (их не
+                            // шлёт никто, кроме дамп-сидов rutracker), поэтому для прочих — без изменений.
+                            if (response.StatusCode == HttpStatusCode.NotModified)
+                                return (null, response);
+
                             if (response.StatusCode == HttpStatusCode.OK)
                             {
                                 HostThrottle.Ok(requestHost);

@@ -23,6 +23,12 @@ namespace JacBlack.Infrastructure.Trackers.Rutracker
         static DateTime _at = DateTime.MinValue;
         static readonly SemaphoreSlim _lock = new SemaphoreSlim(1, 1);
 
+        // Кэш разобранных дампов по форуму + их ETag. Дамп меняется медленно, поэтому
+        // шлём условный запрос (If-None-Match): на 304 переиспользуем разобранное, не
+        // качая и не разбирая мегабайты заново. Разбор 227 дампов — главная цена обновления.
+        static readonly Dictionary<string, (string etag, IReadOnlyList<RutrackerApiClient.DumpTopic> topics)> _forumCache
+            = new Dictionary<string, (string, IReadOnlyList<RutrackerApiClient.DumpTopic>)>();
+
         /// <summary>Сколько минут считать карту свежей (дамп keepers обновляется не быстро).</summary>
         const int FreshMinutes = 60;
 
@@ -64,11 +70,34 @@ namespace JacBlack.Infrastructure.Trackers.Rutracker
                     : AppInit.conf.Rutracker.apiHost.TrimEnd('/');
 
                 var dumps = new List<IReadOnlyList<RutrackerApiClient.DumpTopic>>();
+                int fetched = 0, unchanged = 0;
+
                 foreach (string f in RutrackerCategories.Ids)
                 {
-                    string json = await HttpClient.Get($"{host}/static/pvc/f/{f}", useproxy: AppInit.conf.Rutracker.useproxy);
-                    if (!string.IsNullOrWhiteSpace(json))
-                        dumps.Add(RutrackerApiClient.ParseForumDump(json));
+                    bool cached = _forumCache.TryGetValue(f, out var prev);
+                    var headers = cached && !string.IsNullOrEmpty(prev.etag)
+                        ? new List<(string name, string val)> { ("If-None-Match", prev.etag) }
+                        : null;
+
+                    var (content, resp) = await HttpClient.BaseGetAsync(
+                        $"{host}/static/pvc/f/{f}", addHeaders: headers, useproxy: AppInit.conf.Rutracker.useproxy);
+
+                    if (resp != null && resp.StatusCode == System.Net.HttpStatusCode.NotModified && cached)
+                    {
+                        dumps.Add(prev.topics);           // не изменилось — своё
+                        unchanged++;
+                    }
+                    else if (!string.IsNullOrWhiteSpace(content))
+                    {
+                        var topics = RutrackerApiClient.ParseForumDump(content);
+                        _forumCache[f] = (resp?.Headers?.ETag?.Tag, topics);
+                        dumps.Add(topics);
+                        fetched++;
+                    }
+                    else if (cached)
+                    {
+                        dumps.Add(prev.topics);           // сеть не дала — остаёмся на прежнем
+                    }
                 }
 
                 var nm = BuildMap(dumps);
@@ -78,8 +107,8 @@ namespace JacBlack.Infrastructure.Trackers.Rutracker
                     _at = DateTime.UtcNow;
                 }
 
-                ParserLog.Write("rutracker", $"дамп-сиды: форумов {dumps.Count}, тем {_map.Count}");
-                return $"дамп-сиды: тем {_map.Count}";
+                ParserLog.Write("rutracker", $"дамп-сиды: форумов {dumps.Count} (новых {fetched}, без изменений {unchanged}), тем {_map.Count}");
+                return $"дамп-сиды: тем {_map.Count} (новых {fetched}, без изм {unchanged})";
             }
             finally
             {
