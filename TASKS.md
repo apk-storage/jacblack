@@ -29,12 +29,18 @@
         столбцов ловила бы чтение по позиции; конверт ошибки/мусор → пусто; фид извлекает
         id/forum/hash/title, хвост размера и [Обновлено] остаются в сыром названии). Прод
         не тронут: `source` по умолчанию html, новый код ниоткуда ещё не вызывается.
-  - [ ] **Инкремент-2: сетевой слой + воркеры.** Фетч дампа/фида/дерева с gzip и
-        условными запросами (ETag/If-Modified-Since в `Data/cache/`); конверсия FeedEntry →
-        `TorrentDetails` переиспользованием `ParseTitleNames` (+ `ReplaceBadNames`, срез
-        хвоста размера и префикса [Обновлено]); топик-индекс `RutrackerTopicIndex`
-        (topic_id → shard-key + снимок) для дамп-диффа; операции Feed/Dump/Repair/BuildIndex;
-        выбор реализации по `source` в `RutrackerController`; крон-строки (фид раз в 6 мин).
+  - [~] **Инкремент-2: конверсия + сетевой слой + воркеры.**
+        *Сделано:* конверсия `FeedEntry → TorrentDetails` (`RutrackerParser.BuildFromFeedEntry`):
+        переиспользует `ParseTitleNames`, приводит заголовок к хранимому виду (срез префикса
+        [Обновлено] и хвоста размера `[.. GB]` → sizeName, затем `ReplaceBadNames`), готовый
+        магнет из фида, url из topic_id; null, если форума нет в карте / нет магнета / заголовок
+        отвергнут. Боевой листинг-парсер не тронут. *Проверял:* тесты на cub.black — Passed 6
+        (3 конвертера: movie-разбор + поля, срез [Обновлено]/размера, отказ по неизвестному
+        форуму и без магнета).
+        *Осталось:* фетч дампа/фида/дерева с gzip и условными запросами (ETag/If-Modified-Since
+        в `Data/cache/`); топик-индекс `RutrackerTopicIndex` (topic_id → shard-key + снимок)
+        для дамп-диффа; операции Feed/Dump/Repair/BuildIndex; выбор реализации по `source` в
+        `RutrackerController`; крон-строки (фид раз в 6 мин).
   - [ ] **Инкремент-3: включение на узле + замер.** `MergeRutrackerHosts` → BuildIndex →
         Dump?dry / Feed?dry, затем `source: feed` на одном узле, сверка с HTML-кругом.
 
