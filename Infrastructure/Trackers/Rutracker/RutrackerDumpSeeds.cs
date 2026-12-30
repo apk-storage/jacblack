@@ -90,7 +90,9 @@ namespace JacBlack.Infrastructure.Trackers.Rutracker
                     else if (!string.IsNullOrWhiteSpace(content))
                     {
                         var topics = RutrackerApiClient.ParseForumDump(content);
-                        _forumCache[f] = (resp?.Headers?.ETag?.Tag, topics);
+                        // .ToString() сохраняет слабый префикс W/ и кавычки — сервер шлёт weak ETag
+                        // (W/"..."), а .Tag его теряет и 304 бы не сработал.
+                        _forumCache[f] = (resp?.Headers?.ETag?.ToString(), topics);
                         dumps.Add(topics);
                         fetched++;
                     }
