@@ -172,4 +172,19 @@ public class RutrackerApiParserTests
         Assert.Equal(1159474312L, t.RegTime);
         Assert.Equal("DDCBB35B27A7604AD7864B5AF21B56BCA63413F0", t.InfoHash);
     }
+
+    [Fact]
+    public void BuildSeedMap_MergesDumps_LastWinsByTopicId()
+    {
+        var real = RutrackerApiClient.ParseForumDump(FixtureLoader.Read("Rutracker/dump_f2090_real.json"));
+        // второй «дамп» с той же темой 75296, но другими сидами — должен победить.
+        var over = new[] { new RutrackerApiClient.DumpTopic { TopicId = 75296, Seeders = 99, Leechers = 7 } };
+
+        var map = RutrackerDumpSeeds.BuildMap(new[] { real, over });
+
+        Assert.Equal(3, map.Count);                 // 75296, 276562, 108703
+        Assert.Equal((99, 7), map[75296]);          // поздний дамп перезаписал
+        Assert.Equal((5, 0), map[276562]);
+        Assert.Equal((3, 0), map[108703]);
+    }
 }
