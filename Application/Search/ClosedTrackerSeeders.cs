@@ -239,6 +239,25 @@ namespace JacBlack.Application.Search
             if (topicIds.Count == 0)
                 return;
 
+            // source=feed: сиды из дампа keepers-API по topicId, без браузера (ADR 0008) —
+            // поиск rutracker под входом за CF-челленджем и сейчас не решается. Карту держим
+            // тёплой фоновым обновлением (не чаще раза в час внутри).
+            if (string.Equals(AppInit.conf.Rutracker.source, "feed", System.StringComparison.OrdinalIgnoreCase))
+            {
+                _ = Infrastructure.Trackers.Rutracker.RutrackerDumpSeeds.RefreshAsync();
+
+                var fromDump = new Dictionary<string, (int sid, int pir)>();
+                foreach (var tid in topicIds)
+                    if (int.TryParse(tid, out int id) &&
+                        Infrastructure.Trackers.Rutracker.RutrackerDumpSeeds.TryGet(id, out var sp))
+                        fromDump[tid] = sp;
+
+                if (fromDump.Count > 0)
+                    Fill(targets, "rutracker", @"viewtopic\.php\?t=(\d+)",
+                        id => fromDump.TryGetValue(id, out var c) ? c : null, verified);
+                return;
+            }
+
             string key = FirstNotEmpty(titles);
             if (string.IsNullOrWhiteSpace(key))
                 return;
