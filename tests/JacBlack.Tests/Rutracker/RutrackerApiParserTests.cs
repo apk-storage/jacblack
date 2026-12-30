@@ -132,4 +132,44 @@ public class RutrackerApiParserTests
             Title = "Фильм / Film (Реж) [2024, США, драма, BDRip] [1 GB]", Magnet = null
         }));
     }
+
+    // Фикстуры ниже — обрезанные ЖИВЫЕ ответы rutracker (снято 30.12.2026), чтобы
+    // парсеры ломались в тесте, если формат разойдётся с реальностью, а не у людей.
+
+    [Fact]
+    public void ParseAtomFeed_RealTrimmedFeed_ParsesEnclosureMagnetAndCategory()
+    {
+        var entries = RutrackerApiClient.ParseAtomFeed(FixtureLoader.Read("Rutracker/atom_f0_real.xml"));
+
+        Assert.Equal(3, entries.Count);
+        Assert.All(entries, e =>
+        {
+            Assert.StartsWith("magnet:?xt=urn:btih:", e.Magnet);     // магнет из атрибута href enclosure-ссылки
+            Assert.Equal(40, e.InfoHash.Length);
+            Assert.Matches("^[0-9]+$", e.ForumId);                    // форум из category term="f-NNN"
+            Assert.True(e.TopicId > 0);                               // id из ссылки viewtopic.php?t=
+            Assert.NotEqual(default, e.Updated);
+        });
+
+        var hd = entries.Single(x => x.TopicId == 6959457);
+        Assert.Equal("2198", hd.ForumId);
+        Assert.Equal("5D6163E5B5BF1DE4FE854D2BCBF47677880E1ECC", hd.InfoHash);
+    }
+
+    [Fact]
+    public void ParseForumDump_RealTrimmedDump_ReadsByNamePastKeepersArrayColumn()
+    {
+        var topics = RutrackerApiClient.ParseForumDump(FixtureLoader.Read("Rutracker/dump_f2090_real.json"));
+
+        Assert.Equal(3, topics.Count);
+
+        // keepers (столбец 5) — сам массив; чтение по имени не должно за него цепляться.
+        var t = topics.Single(x => x.TopicId == 75296);
+        Assert.Equal(2, t.Status);
+        Assert.Equal(3, t.Seeders);
+        Assert.Equal(0, t.Leechers);
+        Assert.Equal(683378688L, t.SizeBytes);
+        Assert.Equal(1159474312L, t.RegTime);
+        Assert.Equal("DDCBB35B27A7604AD7864B5AF21B56BCA63413F0", t.InfoHash);
+    }
 }

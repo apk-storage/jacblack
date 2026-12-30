@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+	<title>Общая по всем разделам</title>
+	<link href="https://rutracker.org/forum/"/>
+	<id>tag:rto.feed,2000:/f/0</id>
+	<updated>2026-12-30T10:10:02+00:00</updated>
+	<entry>
+		<title>(Easy Listening) [LP] [16/44.1] VA (Bert Kaempfert / Kai Warner / Max Greger / James Last / Augusto Alguero...) – Happy New Year - 1969, FLAC (tracks) [203.9 MB]</title>
+		<author>
+			<name>agtikhov</name>
+		</author>
+		<link href="https://rutracker.org/forum/viewtopic.php?t=6960179"/>
+		<link rel="enclosure" href="magnet:?xt=urn:btih:65EC6AB3FEE15A6335EF7E04F0A1242E388E070F&amp;tr=http%3A%2F%2Fbt2.t-ru.org%2Fann%3Fmagnet" type="application/x-bittorrent"/>
+		<id>tag:rto.feed,2026-12-30:/t/6960179</id>
+		<updated>2026-12-30T09:08:38+00:00</updated>
+		<category term="f-450" label="Инструментальная поп-музыка (оцифровки)"/>
+	</entry>
+	<entry>
+		<title>Панченко Андрей, Пак Анатолий - Купол 2, Первый рассвет [Григорий Андрианов, 2026, 128 kbps, MP3] [581.4 MB]</title>
+		<author>
+			<name>Gefestel</name>
+		</author>
+		<link href="https://rutracker.org/forum/viewtopic.php?t=6960176"/>
+		<link rel="enclosure" href="magnet:?xt=urn:btih:7C3E27B62ADFC5FA6667EABC4E67C44CE6599301&amp;tr=http%3A%2F%2Fbt2.t-ru.org%2Fann%3Fmagnet" type="application/x-bittorrent"/>
+		<id>tag:rto.feed,2026-12-30:/t/6960176</id>
+		<updated>2026-12-30T09:08:37+00:00</updated>
+		<category term="f-2387" label="[Аудио] Российская фантастика, фэнтези, мистика, ужасы, фанфики"/>
+	</entry>
+	<entry>
+		<title>ДДТ XX ВЕК [2025, Russian Rock, HD, 1080p] [3.18 GB]</title>
+		<author>
+			<name>suxrox</name>
+		</author>
+		<link href="https://rutracker.org/forum/viewtopic.php?t=6959457"/>
+		<link rel="enclosure" href="magnet:?xt=urn:btih:5D6163E5B5BF1DE4FE854D2BCBF47677880E1ECC&amp;tr=http%3A%2F%2Fbt3.t-ru.org%2Fann%3Fmagnet" type="application/x-bittorrent"/>
+		<id>tag:rto.feed,2026-12-30:/t/6959457</id>
+		<updated>2026-12-30T09:07:20+00:00</updated>
+		<category term="f-2198" label="HD Video"/>
+	</entry>
+</feed>

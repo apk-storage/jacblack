@@ -109,6 +109,8 @@ namespace JacBlack.Infrastructure.Trackers.Rutracker
 
         public async Task<string> ParseAsync(int page)
         {
+            if (FeedMode) return await FeedLatestAsync();
+
             return await TrackerSyncHelpers.RunParseAsync(TrackerName, _parseLock, checkDisabled: false, async () =>
             {
                 string log = "";
@@ -138,6 +140,8 @@ namespace JacBlack.Infrastructure.Trackers.Rutracker
 
         public async Task<string> UpdateTasksParseAsync()
         {
+            if (FeedMode) return "feed: очередь страниц не нужна";
+
             foreach (string cat in RutrackerCategories.Ids)
             {
                 try
@@ -191,6 +195,8 @@ namespace JacBlack.Infrastructure.Trackers.Rutracker
 
         public async Task<string> ParseAllTaskAsync()
         {
+            if (FeedMode) return await FeedLatestAsync();
+
             return await TrackerSyncHelpers.RunParseAllTaskAsync(TrackerName, _parseAllTaskWork, checkDisabled: false, async () =>
             {
                 var progress = new TrackerQueueProgress(TrackerName, SaveTaskParse,
@@ -232,6 +238,8 @@ namespace JacBlack.Infrastructure.Trackers.Rutracker
 
         public async Task<string> ParseLatestAsync(int pages = 5)
         {
+            if (FeedMode) return await FeedLatestAsync();
+
             return await TrackerSyncHelpers.RunParseLatestAsync(TrackerName, _parseLatestLock, checkDisabled: false, async () =>
             {
                 var log = new StringBuilder();
@@ -267,6 +275,46 @@ namespace JacBlack.Infrastructure.Trackers.Rutracker
 
                 return log.ToString();
             });
+        }
+
+        /// <summary>source=feed: открываем новые раздачи из Atom-фида без браузера (ADR 0008).</summary>
+        static bool FeedMode => string.Equals(AppInit.conf.Rutracker.source, "feed", StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// Забирает глобальный Atom-фид rutracker (f/0 — 150 новейших по всему трекеру,
+        /// одна лёгкая выборка), оставляет раздачи наших форумов с магнетом и пишет в базу.
+        /// Заменяет рекуррентный браузерный обход «свежего»: магнет и название уже в фиде,
+        /// страницу темы тянуть не нужно. Полноту истории фид не даёт — начальный сбор
+        /// остаётся html-обходом (см. ADR, инкремент-3).
+        /// </summary>
+        async Task<string> FeedLatestAsync()
+        {
+            string host = string.IsNullOrWhiteSpace(AppInit.conf.Rutracker.feedHost)
+                ? RutrackerApiClient.DefaultFeedHost
+                : AppInit.conf.Rutracker.feedHost.TrimEnd('/');
+
+            string xml = await HttpClient.Get($"{host}/atom/f/0.atom", useproxy: AppInit.conf.Rutracker.useproxy);
+            if (string.IsNullOrWhiteSpace(xml))
+            {
+                ParserLog.Write(TrackerName, "feed: пустой ответ f/0");
+                return "feed: нет ответа";
+            }
+
+            var entries = RutrackerApiClient.ParseAtomFeed(xml);
+
+            var torrents = new List<TorrentDetails>();
+            foreach (var e in entries)
+            {
+                var t = RutrackerParser.BuildFromFeedEntry(e);
+                if (t != null)
+                    torrents.Add(t);
+            }
+
+            // Отбор по TMDB/типу и склейка — внутри AddOrUpdate, как у html-обхода.
+            await FileDB.AddOrUpdate(torrents, null);
+
+            ParserLog.Write(TrackerName, $"feed: записей {entries.Count}, наших с магнетом {torrents.Count}");
+            return $"feed ok: {torrents.Count}/{entries.Count}";
         }
 
         async Task<bool> parsePage(string cat, int page)
