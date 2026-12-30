@@ -11,6 +11,95 @@
 
 ## В работе
 
+- [~] **rutracker без браузера: keepers-API + Atom-фиды (ADR 0008, 30.12.2026).**
+  Убирает браузерный обход rutracker (сейчас круг 5,2 ч при окне 5 ч, каждая 6-я
+  страница падает, 27.12 sweep дал петлю). Дампы `static/pvc/f/<id>` дают
+  infohash+сиды+размер по topic_id (без названия), Atom-фиды дают название+магнет
+  новых/изменённых тем. Всё за флагом `Rutracker.source` (html|feed, **дефолт html**),
+  откат = вернуть html, данные валидны.
+  Фазы:
+  - [x] **Инкремент-1: фундамент разбора (без сети, прод не трогается).**
+        `RutrackerApiClient` с чистыми парсерами `ParseForumDump` (JSON по "format",
+        НЕ по позиции) и `ParseAtomFeed` (XML, тема без магнета → запись с null-хэшем,
+        отбор у воркера); конфиг `TrackerSettings.source/apiHost/feedHost` (дефолт
+        html/null); фикстуры `Fixtures/Rutracker/` + тесты `RutrackerApiParserTests`.
+        *Проверял:* сборка в контейнере `dotnet/sdk:10.0` на cub.black — весь `JacBlack.dll`
+        компилируется (правка конфига и новый клиент тоже), `dotnet test --filter
+        RutrackerApiParser` → Passed 3, Failed 0 (фикстура дампа с нестандартным порядком
+        столбцов ловила бы чтение по позиции; конверт ошибки/мусор → пусто; фид извлекает
+        id/forum/hash/title, хвост размера и [Обновлено] остаются в сыром названии). Прод
+        не тронут: `source` по умолчанию html, новый код ниоткуда ещё не вызывается.
+  - [ ] **Инкремент-2: сетевой слой + воркеры.** Фетч дампа/фида/дерева с gzip и
+        условными запросами (ETag/If-Modified-Since в `Data/cache/`); конверсия FeedEntry →
+        `TorrentDetails` переиспользованием `ParseTitleNames` (+ `ReplaceBadNames`, срез
+        хвоста размера и префикса [Обновлено]); топик-индекс `RutrackerTopicIndex`
+        (topic_id → shard-key + снимок) для дамп-диффа; операции Feed/Dump/Repair/BuildIndex;
+        выбор реализации по `source` в `RutrackerController`; крон-строки (фид раз в 6 мин).
+  - [ ] **Инкремент-3: включение на узле + замер.** `MergeRutrackerHosts` → BuildIndex →
+        Dump?dry / Feed?dry, затем `source: feed` на одном узле, сверка с HTML-кругом.
+
+- [~] **Петля входа rutracker — 322% CPU, 503 зрителям, срывы Fovea (инцидент 27.12.2026).**
+  `disable_trackers` гасил только поиск (`IndexerSearchEngine:422`) и парсинг, а
+  `RutrackerSearchSeeders.RefreshInBackground` (живые сиды при обходе sweep) паузу не смотрел;
+  `_lastLogin`-кулдаун ставился лишь при успехе, вход в FlareSolverr не проходит → кулдаун не
+  включался → петля ~15 входов/с. **Сделано:** гард `IsTrackerDisabled("rutracker")` в
+  `RefreshInBackground` + `_lastFailedLogin`/`LoginFailCooldownSeconds=120` (кулдаун и при
+  провале). Коммит apk-storage, образ `jacblack:loopfix` (+ фикс поиска). **Осталось:** выкат
+  (заменяет ночной выкат поиска, таймер 01:00 снять), проверка живьём — падение CPU и конец строк
+  «вход не выполнен». Юнит-тест на кулдаун — долг (KNOWN_ISSUES).
+
+- [~] **Нечёткий поиск: перебор по готовому массиву ключей вместо обхода базы LINQ (27.12.2026).**
+  Корень вечерних тормозов поиска (DECISIONS «Rust не нужен»): обычный поиск Лампы (`exact=false`)
+  перебирал ~900k ключей `FileDB.masterDb` через LINQ на КАЖДЫЙ запрос (даже нулевой результат —
+  1.77 с). Автор уже завёл под это массив `_keys` в `FastDbIndex`, но не заполнял его — перебор
+  так и шёл по ConcurrentDictionary. **Сделано:** `FastDbIndex.Get()` собирает `_keys` тем же
+  проходом, что индекс половин; добавлен `IFastDbIndex.Keys()`; нечёткая ветка `TorrentQueryService`
+  перебирает массив, а не `masterDb.Where`; тест `FastDbIndexKeysTests`. Поведение то же (та же
+  подстрока Ordinal, тот же `Take`, та же `TitleMatch`), кроме одного: массив — СНИМОК с пересборки
+  индекса (раз в 10 мин), как уже у точного поиска (`Get()`). Собрано на cub.black: 1006 тестов
+  зелёные (образ `jacblack:fastdb-keys`, git db5a911, на awg). **Выкат назначен ночью:** одноразовый
+  таймер `jacblack-night-deploy.timer` на awg, 2026-12-28 01:00 UTC (04:00 МСК — дно нагрузки) —
+  скрипт `/usr/local/bin/jacblack-night-deploy.sh`: замер до → пауза mem-guard → свап → ждёт healthy
+  6 мин → замер после → отчёт в JARVIS; не поднялся → авто-откат на `jacblack:before-fastdb-keys`.
+  Все docker под `timeout` (грабля 08.10 — зависание сноса контейнера). **Осталось после выката:**
+  по числам до/после поднять/снять потолок `limit_conn jacsearch` на awg; с одобрения Сергея запушить
+  db5a911 в main (сейчас только локальный коммит). Это полумера: перебор остаётся O(n). Настоящий
+  уход от перебора — индекс по словам (развилка с поведением mid-word, решать с Сергеем) — отдельно.
+
+- [~] **Вернуть rutracker и kinozal (решатель Cloudflare, 27.12.2026).** Оба на паузе
+  (`disable_trackers`), FlareSolverr 3.5.0 не проходит их Cloudflare. **Разобрано:** закрытые
+  трекеры отдаёт фоновый обход → нужен только crawl-резолвер (`crawlUrl: flaresolverr-crawl`),
+  живой `flaresolverr` не трогать. **rutracker:** byparr (`ghcr.io/thephaseless/byparr`, Camoufox/
+  Firefox) Cloudflare rutracker ПРОХОДИТ (cf_clearance получен), НО решает Firefox-браузером, а
+  `cffetch` идёт `impersonate: chrome131` → кука не реюзится, 403 (связка cffetch↔Chrome,
+  подтверждено init.yaml 193-199). byparr-Camoufox НЕ drop-in. **Осталось по rutracker:** взять
+  Chrome-отпечаточный резолвер (`hatemosphere/Byparr-nodriver`, nodriver=Chrome, тот же /v1) →
+  chrome131-cffetch примет куку; ИЛИ перевести cffetch на firefox-impersonate. **РЕШЕНО
+  (Сергей 27.12): byparr + cffetch firefox пер-трекер.** FlareSolverr 3.5.0 И 3.5.2 строгие
+  страницы НЕ берут (rutracker tracker.php timeout, kinozal.guru «Cloudflare blocked»); byparr
+  (Camoufox) берёт ОБЕ, и его Firefox-кука реюзится через cffetch `impersonate: firefox133/135`
+  (200, проверено на живой tracker.php). Crawl-резолвер используют ТОЛЬКО Rutracker и Kinozal →
+  свап flaresolverr-crawl→byparr их только и затрагивает, один резолвер.
+  **ГОТОВО К АКТИВАЦИИ (Сергей: «первый вариант» — отдельным рестартом по слову).** Оказалось
+  НУЛЬ кода и без сборки: `CfFetch` используют только rutracker/kinozal, значит глобальный
+  `cffetch.impersonate: chrome131→firefox135` затрагивает ровно их. Креды kinozal нашлись в
+  закомментированном блоке init.yaml (3 учётки, host kinozal.guru). Активация — скрипт
+  `/usr/local/bin/jacblack-trackers-activate.sh` на awg (готов, sh -n ОК, НЕ запущен): бэкап →
+  правки init.yaml (impersonate firefox135, снять паузы, раскомментить Kinozal) + compose
+  (flaresolverr-crawl→byparr, healthcheck /docs) → stop mem-guard → recreate flaresolverr-crawl и
+  jacblack (образ не меняем) → проба делом tracker.php через byparr+cffetch → start mem-guard →
+  notify; откат при осечке. Запуск ТОЛЬКО по слову Сергея (И3). Живое не тронуто. НЕ бундлить с
+  ночным выкатом поиска. Полный разбор - память [[jacblack-padenie-dek2026]].
+
+- [~] **Кеш результатов поиска отдельным флагом (26.12.2026).** В проде кеш был выключен:
+  включался только при `evercache.validHour==0`, а это ещё и снимает обрезку `maxreadfile`
+  (режим чтения всех шардов). Добавлен независимый `evercache.cacheResults` (дефолт false,
+  TTL 5 мин), предикат `JackettSearchService.ShouldCacheResults` + тест `CacheResultsFlagTests`.
+  **Сделано:** код и тест написаны. **Осталось:** собрать на cub.black (прогнать тесты),
+  выкатить, включить `cacheResults: true` в боевом `init.yaml`, замерить эффект под ДНЕВНОЙ
+  нагрузкой (ночью поисков мало — эффект не виден). Дефолт off: выкат образа прод не меняет.
+  Полный разбор «Rust не нужен» и приоритет остальных правок — в DECISIONS.md.
+
 - [x] **Карточка сериала: допуск года назад два года вместо одного (20.12.2026, Сергей: «Душегубы находится только
   второй сезон»).** Лампа шлёт year=2021 (премьера), на трекерах первый сезон и сборники 2019 (производство) -
   правило «не раньше года минус один» их резало: 10 раздач вместо 28. Правка в `YearFits` и в шести местах

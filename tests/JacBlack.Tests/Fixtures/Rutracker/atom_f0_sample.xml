@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>rutracker.org :: Новости форума</title>
+  <updated>2026-11-20T10:37:01Z</updated>
+  <entry>
+    <title>Дюна: Часть вторая / Dune: Part Two (Дени Вильнёв / Denis Villeneuve) [2024, США, фантастика, BDRemux 2160p] [34.64 GB]</title>
+    <author><name>uploader1</name></author>
+    <link rel="alternate" href="https://rutracker.org/forum/viewtopic.php?t=6938720"/>
+    <link rel="enclosure" type="application/x-bittorrent" href="magnet:?xt=urn:btih:AABBCCDD00112233445566778899AABBCCDDEEFF&amp;dn=Dune"/>
+    <category term="f-2090" label="Зарубежное кино"/>
+    <updated>2026-11-20T10:31:00Z</updated>
+  </entry>
+  <entry>
+    <title>[Обновлено] Разделение / Severance / Сезон: 2 / Серии: 1-10 из 10 (Бен Стиллер) [2026, США, драма, WEB-DLRip] [12.1 GB]</title>
+    <author><name>uploader2</name></author>
+    <link rel="alternate" href="https://rutracker.org/forum/viewtopic.php?t=7001001"/>
+    <link rel="enclosure" type="application/x-bittorrent" href="magnet:?xt=urn:btih:FFEEDDCCBBAA99887766554433221100FFEEDDCC&amp;dn=Severance"/>
+    <category term="f-1105" label="Зарубежные сериалы"/>
+    <updated>2026-11-20T10:30:00Z</updated>
+  </entry>
+  <entry>
+    <title>Обсуждение раздела (без торрента)</title>
+    <author><name>moderator</name></author>
+    <link rel="alternate" href="https://rutracker.org/forum/viewtopic.php?t=12345"/>
+    <category term="f-2090" label="Зарубежное кино"/>
+    <updated>2026-11-20T09:00:00Z</updated>
+  </entry>
+</feed>

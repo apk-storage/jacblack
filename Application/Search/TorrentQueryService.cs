@@ -162,15 +162,48 @@ namespace JacBlack.Application.Search
                 // Здесь обход неизбежен: ищем подстроку, а индекс хранит целые
                 // половины ключа. Но сравнение — побайтовое: по умолчанию
                 // Contains у строк учитывает культуру и работает заметно дольше.
-                var mdb = FileDB.masterDb.Where(i =>
-                    (_s != null && i.Key.Contains(_s, StringComparison.Ordinal)) ||
-                    (_altsearch != null && i.Key.Contains(_altsearch, StringComparison.Ordinal)));
+                //
+                // Перебираем ГОТОВЫЙ массив ключей (FastDbIndex собирает его
+                // вместе с индексом), а не ConcurrentDictionary через LINQ:
+                // массив строк перебирается в разы дешевле. Поведение то же —
+                // та же подстрока Ordinal, тот же Take, та же проверка границы
+                // слова ниже. Массив ещё не собран (ранний запрос на старте) —
+                // откатываемся на ключи базы.
+                //
+                // shortcut: массив — СНИМОК с последней пересборки индекса (раз
+                // в 10 мин), поэтому раздача, добавленная за эти минуты, попадёт
+                // в нечёткий поиск после ближайшей пересборки. Точный поиск выше
+                // работает с тем же снимком (_fastDbIndex.Get()), так что это не
+                // новая задержка, а выравнивание с ним. Снять — когда появится
+                // индекс по словам и перебор уйдёт совсем.
+                // Триграммный префильтр: вместо перебора всех ~900k ключей берём
+                // надмножество-кандидаты по редкой триграмме иглы. Проверка
+                // Contains ниже остаётся — семантика та же подстрока. null значит
+                // «префильтр неприменим» (индекс не построен или игла короче трёх)
+                // — тогда честный полный перебор, как раньше.
+                IReadOnlyList<string> candidates = _fastDbIndex?.SubstringCandidates(_s, _altsearch);
+                IEnumerable<string> keysSource;
+                if (candidates != null)
+                {
+                    keysSource = candidates;
+                }
+                else
+                {
+                    string[] keysSnapshot = _fastDbIndex?.Keys();
+                    keysSource = keysSnapshot != null && keysSnapshot.Length > 0
+                        ? (IEnumerable<string>)keysSnapshot
+                        : FileDB.masterDb.Keys;
+                }
+
+                var mdb = keysSource.Where(k =>
+                    (_s != null && k.Contains(_s, StringComparison.Ordinal)) ||
+                    (_altsearch != null && k.Contains(_altsearch, StringComparison.Ordinal)));
                 if (!AppInit.conf.evercache.enable || AppInit.conf.evercache.validHour > 0)
                     mdb = mdb.Take(AppInit.conf.maxreadfile);
 
-                foreach (var val in mdb)
+                foreach (var key in mdb)
                 {
-                    foreach (var t in FileDB.OpenRead(val.Key, true).Values)
+                    foreach (var t in FileDB.OpenRead(key, true).Values)
                     {
                         if (t.types == null)
                             continue;

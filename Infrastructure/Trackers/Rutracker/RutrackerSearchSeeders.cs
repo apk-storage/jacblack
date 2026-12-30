@@ -148,6 +148,15 @@ namespace JacBlack.Infrastructure.Trackers.Rutracker
 
         public static void RefreshInBackground(string[] titles, IReadOnlyList<string> topicIds = null)
         {
+            // Трекер на паузе (disable_trackers) не проверяем на живые сиды: его
+            // раздачи и так скрыты из выдачи, а вход на него через браузер всё
+            // равно не проходит и БЕЗ ТОРМОЗА уходит в петлю. 27.12.2026 так и
+            // вышло: rutracker стоял в паузе, а sweep по миллионам его раздач
+            // продолжал звать вход — 15 входов/с, 322% CPU, 503 живым зрителям и
+            // срывы Fovea. disable_trackers раньше гасил только поиск и парсинг.
+            if (TrackerSyncHelpers.IsTrackerDisabled("rutracker"))
+                return;
+
             var queries = (titles ?? Array.Empty<string>())
                 .Where(t => !string.IsNullOrWhiteSpace(t))
                 .Select(t => t.Trim())
@@ -163,19 +172,29 @@ namespace JacBlack.Infrastructure.Trackers.Rutracker
             if (_cache.TryGetValue(key, out var e) && DateTime.UtcNow < e.At.AddMinutes(FreshMinutes))
                 return;
 
-            // Когда быстрого пути нет и браузер занят — пропускаем. Человек
-            // получит числа из базы, зато обход не встанет: замер 07.09.2026
-            // показал, что этот поиск съедал две трети занятости браузера.
-            if (FastPathUnavailable() && CloudflareClearance.BrowserBusy)
-                return;
-
             if (!_inFlight.TryAdd(key, 0))
                 return;
 
             _ = Task.Run(async () =>
             {
+                // Живые сиды rutracker идут через КРАУЛ-резолвер (byparr), а не
+                // поисковый FlareSolverr. rutracker за Turnstile: FlareSolverr
+                // его не решает, и под входом сыпал invalid session id, жёг
+                // процессор (активация 28.12.2026 — load до 13.5). byparr берёт
+                // его и ходит без сессии (crawlSessionless). Прежде этот путь шёл
+                // в поисковой полосе, потому что зовётся из поиска, — и бил не в
+                // тот браузер. Ставим полосу на саму фоновую работу: и поиск, и
+                // вход, и добивка остатков уйдут к byparr.
+                using var lane = CloudflareClearance.UseCrawlLane();
                 try
                 {
+                    // Быстрого пути нет и краул-браузер занят обходом каталога —
+                    // пропускаем: живые сиды украшение, а обход содержание (замер
+                    // 07.09.2026 — поиск сидов съедал две трети браузера). Проверка
+                    // здесь, уже в краул-полосе, смотрит очередь именно byparr.
+                    if (FastPathUnavailable() && CloudflareClearance.BrowserBusy)
+                        return;
+
                     var data = await FetchAsync(queries);
 
                     // Поиск отработал — добиваем то, чего в нём не оказалось.
@@ -308,6 +327,18 @@ namespace JacBlack.Infrastructure.Trackers.Rutracker
         /// <summary>Когда вход удался в последний раз — отметка общая на всех.</summary>
         static DateTime _lastLogin = DateTime.MinValue;
 
+        /// <summary>Когда вход в последний раз НЕ удался — для паузы между провалами.</summary>
+        static DateTime _lastFailedLogin = DateTime.MinValue;
+
+        /// <summary>
+        /// Сколько секунд не повторять вход после ПРОВАЛА. Без этого петля:
+        /// пустую выдачу даёт каждый элемент обхода, вход в ответ не проходит
+        /// (Cloudflare-челлендж трекера FlareSolverr не решает), а отметку
+        /// успеха мы не ставим — значит кулдаун успеха не срабатывает и вход
+        /// жмётся снова и снова. 27.12.2026: 15 входов/с и 322% CPU.
+        /// </summary>
+        const int LoginFailCooldownSeconds = 120;
+
         /// <summary>Входим строго по одному.</summary>
         static readonly SemaphoreSlim _loginGate = new(1, 1);
 
@@ -332,6 +363,12 @@ namespace JacBlack.Infrastructure.Trackers.Rutracker
             await _loginGate.WaitAsync();
             try
             {
+                // Недавно вход ПРОВАЛИЛСЯ — не долбим трекер снова сразу, иначе
+                // петля (см. LoginFailCooldownSeconds). Возвращаем false честно:
+                // входа нет, пусть вызывающий отдаёт числа из базы.
+                if (DateTime.UtcNow < _lastFailedLogin.AddSeconds(LoginFailCooldownSeconds))
+                    return false;
+
                 // Пока стояли в очереди, кто-то мог уже войти — тогда повторять
                 // незачем, cookie у нас уже свежие.
                 if (DateTime.UtcNow < _lastLogin.AddSeconds(LoginCooldownSeconds))
@@ -341,6 +378,8 @@ namespace JacBlack.Infrastructure.Trackers.Rutracker
 
                 if (entered)
                     _lastLogin = DateTime.UtcNow;
+                else
+                    _lastFailedLogin = DateTime.UtcNow;
 
                 return entered;
             }

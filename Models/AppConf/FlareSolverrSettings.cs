@@ -66,5 +66,19 @@ namespace JacBlack.Models.AppConf
         /// и если проверка на месте — тем же запросом вернёмся к браузеру.
         /// </summary>
         public int recheckMinutes { get; set; } = 30;
+
+        /// <summary>
+        /// Обход каталога без переиспользования сессии браузера: каждый заход —
+        /// разовый request.get/post, прокси передаётся прямо в запросе. Нужен для
+        /// резолверов, не держащих сессионный API FlareSolverr: byparr (Camoufox)
+        /// на sessions.create даёт invalid session id и ходит в пустой https://
+        /// (проверено 28.12.2026). Быстрый путь cffetch всё равно несёт основную
+        /// нагрузку — браузер лишь добывает cf_clearance.
+        ///
+        /// Касается ТОЛЬКО crawl-резолвера (<see cref="crawlUrl"/>), т.к. byparr
+        /// ставят именно туда. Поисковый <see cref="url"/> (FlareSolverr) держит
+        /// сессии и остаётся сессионным — там они дешевле и нужны живым сидам.
+        /// </summary>
+        public bool crawlSessionless { get; set; } = false;
     }
 }

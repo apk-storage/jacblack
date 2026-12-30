@@ -101,6 +101,25 @@ namespace JacBlack.Infrastructure.Networking
         }
 
         /// <summary>
+        /// Прописывает в запрос к браузеру маршрут: обычно — имя сессии (сессия
+        /// несёт прокси сама, задаётся при создании), а в режиме sessionless —
+        /// прокси прямо в запросе, потому что резолвер не держит сессионный API
+        /// (byparr). Одно место правды для обоих видов запроса (get и post).
+        /// </summary>
+        internal static void ApplyRouting(IDictionary<string, object> payload, bool sessionless, string через)
+        {
+            if (sessionless)
+            {
+                if (через != null)
+                    payload["proxy"] = new Dictionary<string, object> { ["url"] = через };
+            }
+            else
+            {
+                payload["session"] = SessionNameFor(через);
+            }
+        }
+
+        /// <summary>
         /// Какие из сессий браузера — наши сироты: названы по-нашему, но этот
         /// процесс их открыть не мог. Сюда попадают сессии прежних запусков со
         /// старым случайным именем и сессии выходов, убранных из конфига.
@@ -200,6 +219,7 @@ namespace JacBlack.Infrastructure.Networking
             public readonly int SessionIdleMinutes;
             public readonly int GuardedHours;
             public readonly int RecheckMinutes;
+            public readonly bool Sessionless;
 
             public FlareSolverrSettingsView(Models.AppConf.FlareSolverrSettings c, bool crawl = false)
             {
@@ -210,6 +230,9 @@ namespace JacBlack.Infrastructure.Networking
                 SessionIdleMinutes = c.sessionIdleMinutes;
                 GuardedHours = c.guardedHours;
                 RecheckMinutes = c.recheckMinutes;
+                // Только crawl-резолвер (byparr) ходит без сессии; поисковый
+                // FlareSolverr остаётся сессионным.
+                Sessionless = crawl && c.crawlSessionless;
             }
         }
 
@@ -402,7 +425,7 @@ namespace JacBlack.Infrastructure.Networking
             await lane.Gate.WaitAsync();
             try
             {
-                if (!lane.SessionAlive && !await CreateSessionAsync(conf, lane, черезВыход))
+                if (!conf.Sessionless && !lane.SessionAlive && !await CreateSessionAsync(conf, lane, черезВыход))
                     return null;
 
                 var (outcome, html) = await RequestAsync(conf, lane, url, cookie, postData);
@@ -418,22 +441,33 @@ namespace JacBlack.Infrastructure.Networking
                 // вторая и третья в той же — 2.7 и 2.3 с.
                 if (outcome == FetchOutcome.BrowserFailed)
                 {
-                    await DestroySessionAsync(conf, lane, черезВыход);
+                    if (conf.Sessionless)
+                    {
+                        // Сессии нет — просто ещё одна разовая попытка: byparr
+                        // иногда роняет первый заход, второй тем же запросом берёт.
+                        (outcome, html) = await RequestAsync(conf, lane, url, cookie, postData);
+                    }
+                    else
+                    {
+                        await DestroySessionAsync(conf, lane, черезВыход);
 
-                    if (!await CreateSessionAsync(conf, lane, черезВыход))
-                        return null;
+                        if (!await CreateSessionAsync(conf, lane, черезВыход))
+                            return null;
 
-                    (outcome, html) = await RequestAsync(conf, lane, url, cookie, postData);
+                        (outcome, html) = await RequestAsync(conf, lane, url, cookie, postData);
 
-                    if (outcome == FetchOutcome.Ok)
-                        JacBlackLog.Warning(JacBlackLogCategories.Host, $"{host}: получилось со второй попытки, сессия пересоздана");
+                        if (outcome == FetchOutcome.Ok)
+                            JacBlackLog.Warning(JacBlackLogCategories.Host, $"{host}: получилось со второй попытки, сессия пересоздана");
+                    }
                 }
 
                 // Сессия жива в любом случае, кроме уже обработанного выше:
                 // отметку об использовании ставим и после неудачной страницы,
                 // иначе полоса закрытых разделов усыпит браузер по простою.
+                // В sessionless закрывать по простою нечего — таймер не нужен.
                 lane.LastUse = DateTime.UtcNow;
-                ArmIdleTimer(conf, lane);
+                if (!conf.Sessionless)
+                    ArmIdleTimer(conf, lane);
 
                 return outcome == FetchOutcome.Ok ? html : null;
             }
@@ -720,7 +754,7 @@ namespace JacBlack.Infrastructure.Networking
             await lane.Gate.WaitAsync();
             try
             {
-                if (!lane.SessionAlive && !await CreateSessionAsync(conf, lane, через))
+                if (!conf.Sessionless && !lane.SessionAlive && !await CreateSessionAsync(conf, lane, через))
                     return (null, null);
 
                 var payload = new Dictionary<string, object>
@@ -728,9 +762,9 @@ namespace JacBlack.Infrastructure.Networking
                     ["cmd"] = "request.post",
                     ["url"] = url,
                     ["postData"] = formData ?? string.Empty,
-                    ["maxTimeout"] = conf.MaxTimeoutMs,
-                    ["session"] = SessionNameFor(через)
+                    ["maxTimeout"] = conf.MaxTimeoutMs
                 };
+                ApplyRouting(payload, conf.Sessionless, через);
 
                 var root = await CallAsync(conf, lane, payload, conf.MaxTimeoutMs + 30000);
                 if (root == null || !string.Equals(root.Value<string>("status"), "ok", StringComparison.OrdinalIgnoreCase))
@@ -868,7 +902,7 @@ namespace JacBlack.Infrastructure.Networking
             if (postData != null)
                 payload["postData"] = postData;
 
-            payload["session"] = SessionNameFor(через);
+            ApplyRouting(payload, conf.Sessionless, через);
 
             var jar = ParseCookies(cookie);
             if (jar.Count > 0)

@@ -588,10 +588,16 @@ namespace JacBlack.Application.Search
             var torrents = JackettCardMatcher.Search(_fastDbIndex, query, title, title_original, year, category, is_serial, rqnum, memoryCache);
             var results = JackettResultBuilder.Build(torrents, apikey, rqnum);
 
-            if (memoryCache != null && AppInit.conf.evercache.enable && AppInit.conf.evercache.validHour == 0)
+            if (memoryCache != null && ShouldCacheResults(AppInit.conf.evercache))
                 memoryCache.Set(cachekey, results, System.DateTime.Now.AddMinutes(5));
 
             return results;
         }
+
+        // Кешировать результаты поиска по title (5 мин) при validHour==0 (прежний
+        // режим) ИЛИ при явном cacheResults — чтобы включать кеш, не переводя
+        // чтение шардов в бессрочный режим validHour==0.
+        internal static bool ShouldCacheResults(JacBlack.Models.Evercache c)
+            => c != null && c.enable && (c.validHour == 0 || c.cacheResults);
     }
 }

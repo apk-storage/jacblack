@@ -99,6 +99,7 @@ namespace JacBlack.Configuration.Schema
                     {
                         Field("evercache.enable", "bool", "Включить", null),
                         Field("evercache.validHour", "int", "Valid hour", "0 — бессрочно", min: 0),
+                        Field("evercache.cacheResults", "bool", "Кеш результатов поиска (5 мин)", "не трогает режим чтения шардов"),
                         Field("evercache.maxOpenWriteTask", "int", "Max open write", null, min: 1),
                         Field("evercache.dropCacheTake", "int", "Drop cache take", null, min: 1)
                     }),

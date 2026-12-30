@@ -73,5 +73,23 @@ namespace JacBlack.Models.AppConf
         /// сутки на учётку, а выкладывает он 150–170 раздач (09.12.2026).
         /// </summary>
         public System.Collections.Generic.List<LoginSettings> extraLogins { get; set; }
+
+        /// <summary>
+        /// Путь наполнения трекера: "html" (обход страниц браузером, как было) или
+        /// "feed" (без браузера: дампы keepers-API + Atom-фиды). Пока читает только
+        /// rutracker; дефолт "html" — включается на узле проверкой, откат = вернуть
+        /// "html", данные при этом остаются валидными. ADR 0008 (Pavel Pikta, 30.12.2026).
+        /// </summary>
+        public string source { get; set; } = "html";
+
+        /// <summary>
+        /// База keepers-API (дампы static/pvc/f/&lt;id&gt;). null — берётся дефолт
+        /// в коде источника. У rutracker хост API отдельный от host и уже менял адрес
+        /// (.org/.cc/t-ru.org), поэтому вынесен в настройку.
+        /// </summary>
+        public string apiHost { get; set; }
+
+        /// <summary>База Atom-фидов (новые/изменённые темы с названием и магнетом). null — дефолт в коде источника.</summary>
+        public string feedHost { get; set; }
     }
 }

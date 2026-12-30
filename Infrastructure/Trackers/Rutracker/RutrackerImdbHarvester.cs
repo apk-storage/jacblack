@@ -52,6 +52,10 @@ namespace JacBlack.Infrastructure.Trackers.Rutracker
 
             _ = Task.Run(async () =>
             {
+                // Через КРАУЛ-резолвер (byparr): rutracker за Turnstile, поисковый
+                // FlareSolverr его не решает (см. RutrackerSearchSeeders). Зовётся
+                // из поиска, поэтому полосу ставим здесь сами.
+                using var lane = CloudflareClearance.UseCrawlLane();
                 try
                 {
                     string html = await CloudflareClearance.FetchAsync(topicUrl);
