@@ -60,9 +60,25 @@
         *ОТКАТ (мгновенный):* на awg `cp /opt/jacblack/config/init.yaml.before-feed-20261230
         /opt/jacblack/config/init.yaml`, затем `docker tag jacblack:before-feed jacblack:local
         && cd /opt/jacblack && docker compose up -d --force-recreate jacblack`.
-        *Докручивать (не блокеры):* докачка сидов «холодных» тайтлов из дампа keepers-API
-        (нужен топик-индекс `topic_id → ключ`); пофорумные фиды, если на сверке видны пропуски
+        *Докручивать (не блокеры):* пофорумные фиды, если на сверке видны пропуски
         из-за окна f/0; раскатка на прочие узлы (сейчас jac.black — один прод awg).
+
+  - [x] **Сиды rutracker из дампа + СНЯТ С ПАУЗЫ — 30.12.2026 на боевом awg.**
+        Компонент `RutrackerDumpSeeds`: карта `topicId → (сиды,пиры)` из дампов keepers-API
+        наших форумов (CF-free), фоновое обновление не чаще раза в час. При `source=feed`
+        путь сидов (`ClosedTrackerSeeders.ApplyRutrackerCached`) берёт сиды из этой карты по
+        topicId раздачи, **минуя браузерный поиск под входом** (он за CF). Образ
+        `jacblack:rtfeedseeds` (git 96c52af, 1023 теста 0 падений) выкачен на awg, в
+        `init.yaml` rutracker убран из `disable_trackers` → снова в поиске.
+        *Проверял вживую на awg:* карта прогрелась — `дамп-сиды: форумов 227, тем 638504`;
+        поиск «дюна» → 29 раздач rutracker, у ВСЕХ сиды>0 из дампа (632/565/189, свежие,
+        не старые из базы); браузерных обращений за сидами нет; healthy.
+        *Нагрузка:* прогрев карты (227 дампов, ~227 МБ) — разовый спайк CPU ~285% на ~10 мин
+        раз в час (против прежних 322% КРУГЛОСУТОЧНО у холостого sweep). **Докрутить:** поднять
+        `FreshMinutes` (дампы меняются медленно, хватит 3-6 ч) и/или условные запросы
+        (ETag/If-Modified-Since), и/или тянуть только кино/сериальные форумы, а не все 232.
+        *ОТКАТ:* на awg вернуть `init.yaml.before-rt-unpause-20261230` (rutracker назад в паузу)
+        или `init.yaml.before-feed-20261230` (source=html), образ `jacblack:before-rtfeedseeds`.
         Старый остаток про замер/сиды ниже — выполнен:
         СВЕЖЕСТЬ СИДОВ не блокирует: живые сиды обновляет путь ПОИСКА
         (`ClosedTrackerSeeders` → `RutrackerSearchSeeders.RefreshInBackground`), а НЕ sweep —
