@@ -25,6 +25,27 @@ namespace JacBlack.Infrastructure.Tracks
         }
 
         /// <summary>
+        /// Очередь разбора: одна запись на инфохеш, первыми — раздачи с наибольшим числом сидов.
+        /// Их люди видят вверху выдачи, и разбор у них почти всегда удаётся; прежний порядок по
+        /// времени обновления оставлял верх выдачи без дорожек (31.12.2026: 4 из 30 у «Гарри Поттера»).
+        /// </summary>
+        internal static List<TorrentDetails> BuildQueue(IEnumerable<TorrentDetails> torrents)
+        {
+            return torrents
+                .GroupBy(t =>
+                {
+                    if (TracksDB.TryGetInfohashFromMagnet(t.magnet, out var h))
+                        return h;
+                    return t.magnet ?? t.name ?? Guid.NewGuid().ToString();
+                })
+                // раздача на нескольких трекерах: берём запись с наибольшими сидами, ноль у соседа — «не знаю»
+                .Select(g => g.OrderByDescending(x => x.sid).ThenByDescending(x => x.updateTime).First())
+                .OrderByDescending(t => t.sid)
+                .ThenByDescending(t => t.updateTime)
+                .ToList();
+        }
+
+        /// <summary>
         /// Периодический анализ медиа-треков торрентов
         /// </summary>
         /// <param name="typetask">
@@ -138,15 +159,7 @@ namespace JacBlack.Infrastructure.Tracks
                     int maxInFlight = Math.Max(1, AppInit.conf.tracksconcurrency);
                     var inFlight = new List<Task>(maxInFlight);
 
-                    var uniqueTorrents = torrents
-                        .GroupBy(t =>
-                        {
-                            if (TracksDB.TryGetInfohashFromMagnet(t.magnet, out var h))
-                                return h;
-                            return t.magnet ?? t.name ?? Guid.NewGuid().ToString();
-                        })
-                        .Select(g => g.OrderByDescending(x => x.updateTime).First())
-                        .OrderByDescending(i => i.updateTime);
+                    var uniqueTorrents = BuildQueue(torrents);
 
                     foreach (var t in uniqueTorrents)
                     {
